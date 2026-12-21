@@ -1,13 +1,14 @@
 /**
  * Scheduled backend job: ingest -> cluster -> enrich -> spatial join -> publish snapshot.json.
- * Throws when no satellite feed is usable, so the previous deployment stays live.
+ * With no satellite feed, republishes the live snapshot (its original timestamp intact) for up to a day,
+ * then fails so that a lasting outage gets noticed.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { clusterDetections, matchIncident } from "../src/engine/cluster";
 import { GridIndex, inMultiPolygon } from "../src/engine/geo";
 import { exposedFacilities } from "../src/engine/spread";
 import { at, SNAPSHOT_HOURS, unpackFacilities, WINDOW_HOURS, type Detection, type Hotspot, type Incident, type Snapshot, type Weather } from "../src/engine/types";
-import { fetchFirms, fetchIncidents, fetchWeather, SATELLITES } from "./sources";
+import { fetchFirms, fetchIncidents, fetchPublished, fetchWeather, SATELLITES } from "./sources";
 
 const HOUR = 3_600_000;
 const now = Date.now();
@@ -41,7 +42,14 @@ const [feeds, incidents] = await Promise.all([
   ),
   source("WFIGS incidents", fetchIncidents, (i) => `${i.length} current California incidents`),
 ]);
-if (feeds.every((f) => f === null)) throw new Error("No satellite feed available");
+if (feeds.every((f) => f === null)) {
+  const published: Snapshot = await fetchPublished();
+  const ageHours = (now - Date.parse(published.generatedAt)) / HOUR;
+  if (!(ageHours < 24)) throw new Error("No satellite feed available, and the published data is over a day old");
+  writeFileSync("public/data/snapshot.json", JSON.stringify(published));
+  console.warn(`No satellite feed available. Keeping published data from ${published.generatedAt}`);
+  process.exit(0);
+}
 
 const week: Detection[] = feeds.flatMap((f) => f ?? []);
 const recent = week.filter((d) => now - Date.parse(d.time) < WINDOW_HOURS * HOUR);

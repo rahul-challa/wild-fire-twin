@@ -64,6 +64,10 @@ export async function fetchFirms(path: string): Promise<Detection[]> {
   throw last;
 }
 
+/** The snapshot currently live on the site. */
+export const fetchPublished = async () =>
+  (await get("https://rahulchalla.com/wild-fire-twin/data/snapshot.json")).json();
+
 export async function fetchIncidents(): Promise<Incident[]> {
   const q = new URLSearchParams({
     where: "POOState='US-CA'",
