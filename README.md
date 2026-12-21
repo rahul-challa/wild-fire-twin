@@ -1,191 +1,63 @@
-# Wildfire-Twin (Real-Time Digital Twin)
+# Wildfire Twin
 
-**Group Name:** N-Dimensional  
-**Group Number:** 01  
+**Live app: [rahulchalla.com/wild-fire-twin](https://rahulchalla.com/wild-fire-twin/)**
 
-**Members:**
-- Prince Savsaviya (ID: 862548420) | psavs001@ucr.edu
-- Viswanadh R. Challa (ID: 862548873) | vchal008@ucr.edu
-- Anish Ashok Kale (ID: 862547289) | akale014@ucr.edu
-- Ali Rezayi Nejad (ID: 862392323) | areza018@ucr.edu
+Wildfire Twin maps live satellite fire detections across California and projects where the wind could push them. It lists the hospitals, schools and fire stations in the path, with an estimated arrival time for each. You can also start a simulated fire anywhere in the state.
 
-A real-time "digital twin" prototype for wildfire monitoring and predictive risk analysis.
-It ingests simulated or live high-velocity IoT sensor events (fire/temperature/wind points) through Kafka, processes them in real-time using Apache Spark Structured Streaming with Apache Sedona for spatial joins against static infrastructure data (building footprints), and stores alerts in DuckDB. A Streamlit dashboard provides live visualization of at-risk buildings based on dynamic wind-cone projections.
+![A simulated fire in Altadena with 88 facilities in its projected path](web/public/og.png)
 
----
+> This is a demonstration, not a safety tool. In an emergency, follow [CAL FIRE](https://www.fire.ca.gov/incidents) and local officials.
 
-## Current Status (Phases 1-3 Complete)
+## Two versions, one idea
 
-**Kafka Data Ingestion**: Robust message brokering via local Docker stack.  
-**Apache Spark & Sedona Spatial Engine**: Real-time evaluation of fire sensor data against a master building dataset. Constructs predictive wind cones using native SQL optimizations.   
-**DuckDB Alert Sink**: High-performance, low-latency persistent storage for active fire threats.  
-**Live Streamlit Dashboard**: PyDeck-accelerated 3D mapping of live alerts, infrastructure distribution, and a "What-If" simulation mode for dropping localized fires.  
-**Latency Optimized**: Sustains < 30s p95 end-to-end latency (tested at 6-18s) using native expressions and optimized micro-batch triggers.
+| | Hosted app (`web/`) | Streaming pipeline (repository root) |
+|---|---|---|
+| Purpose | Public demo that runs for free | High-volume event processing, run locally |
+| Ingest | Scheduled GitHub Actions job | Kafka |
+| Spatial join | TypeScript grid index | Spark Structured Streaming with Apache Sedona |
+| Storage | Static JSON on GitHub Pages | DuckDB |
+| Interface | MapLibre GL | Streamlit and PyDeck |
+| Spread shape | Wind-driven ellipse with arrival times | Triangular wind cone |
 
----
+The streaming pipeline is the original UC Riverside project. See [docs/STREAMING.md](docs/STREAMING.md) to run it.
 
-## Tech Stack
+## How the hosted app works
 
-- **Python:** 3.11
-- **Message Broker:** Kafka (via Docker Compose)
-- **Stream Processor:** Apache Spark 3.4.1 (PySpark)
-- **Spatial Engine:** Apache Sedona 1.7.0
-- **Storage/Sink:** DuckDB
-- **Dashboard:** Streamlit + PyDeck
-- **Java Environment:** OpenJDK 11 (required for Spark)
-
----
-
-## Prerequisites
-
-1.  **Docker & Docker Compose**: Required for running the Kafka broker.
-2.  **Python 3.11+**: Use a local virtual environment in `.venv` (required by `run_all.ps1`).
-3.  **Java 11**: `JAVA_HOME` must be set properly for Spark execution.
-4.  **Hadoop/Winutils (Windows Only)**: Required by Spark on Windows. The pipeline attempts to auto-resolve this if `infra/hadoop` exists, but setting `HADOOP_HOME` manually is safest.
-
----
-
-## How to Run from Scratch
-
-### 1. Environment Setup (Windows)
-From repo root:
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python -m pip install --upgrade pip
-.\.venv\Scripts\python -m pip install -r requirements.txt
-.\.venv\Scripts\python -m pip install matplotlib seaborn
+```mermaid
+flowchart LR
+  A[NASA FIRMS<br>VIIRS detections] --> J
+  B[NIFC WFIGS<br>incidents] --> J
+  C[Open-Meteo<br>wind and humidity] --> J
+  J[GitHub Actions, every 30 min<br>cluster, enrich, join] --> P[GitHub Pages<br>snapshot.json]
+  P --> U[Browser]
+  F[31,779 facilities<br>OpenStreetMap] --> J
+  F --> U
+  C -->|weather at the clicked point| U
 ```
 
-Optional environment variables for Spark:
-```powershell
-$env:JAVA_HOME = "C:\Program Files\Java\jdk-17"
-$env:HADOOP_HOME = "$PWD\infra\hadoop"
-$env:PATH += ";$env:JAVA_HOME\bin;$env:HADOOP_HOME\bin"
-```
+1. **Cluster.** Detections from the last 48 hours within 1.5 km of each other become one heat source.
+2. **Enrich.** Each source gets current weather and is matched to reported incidents by location. If weather is missing, the app shows no projection instead of guessing.
+3. **Project.** The fire grows as an ellipse. The head moves at 10% of wind speed (Cruz & Alexander 2019), slowed by a humidity factor, and the shape follows Alexander (1985).
+4. **Join.** A grid index narrows the candidates. Because the ellipse grows self-similarly, each arrival time is the root of a quadratic, so no time-stepping is needed.
 
-### 2. Start Kafka
+The scheduled job and the browser simulator import the same engine from [`web/src/engine`](web/src/engine). Tests check the join against a brute-force polygon test.
+
+**Not modelled:** terrain, vegetation, roads, water, flying embers and firefighting. The humidity factor is a simple heuristic. A heat detection may also be a controlled burn or an industrial site.
+
+## Run it locally
+
+You need Node.js 22 or later. No API keys are required.
+
 ```bash
-# From the project root
-cd infra
-docker-compose up -d
-cd ..
-
-# Create the required Kafka topics (fire_events, at_risk_assets)
-./infra/create_topics.sh
+cd web
+npm install
+npm run snapshot   # fetch live data
+npm run dev
 ```
 
-### 3. Launch the Unified Pipeline (Recommended)
-On Windows, you can launch all components simultaneously using the provided PowerShell script:
-```powershell
-.\run_all.ps1
-```
-This script sequentially starts Kafka, the Alert Sink Consumer, the Spark Spatial Engine, and the Streamlit Dashboard in separate windows.
+Run the checks with `npm test` and `npm run typecheck`.
 
-### Manual Launch (Alternative)
-If you prefer starting services manually, use separate terminal windows (activate `.venv` in each: `.\.venv\Scripts\Activate.ps1`):
-
-**Terminal 1: Alert Sink Consumer**
-```bash
-python alert_sink/consumer.py
-```
-
-**Terminal 2: Spark Spatial Engine**
-```bash
-python spark_processor/spatial_engine.py
-```
-
-**Terminal 3: Streamlit Dashboard**
-```bash
-streamlit run dashboard/backend/app.py
-```
-
-### 4. Triggering Simulations
-The system requires data to visualize. You can trigger data in two ways:
-1.  **Via Dashboard**: Open the Streamlit dashboard (`localhost:8501`), navigate to the "Simulation" tab, select a target city, click on the map, and set the parameters to trigger a localized fire.
-2.  **Via Full-Scale Script**: For load/latency testing across multiple cities, run:
-    ```bash
-    python scripts/populate_for_latency_test.py
-    ```
-
----
-
-## How to Use a Different Dataset
-
-By default, the project uses a California Essential Buildings dataset located at `data/california_essential_buildings.parquet`. To swap this out for your own spatial dataset:
-
-### Step 1: Prepare Your Data
-Your dataset must be saved as a `.parquet` file and contain, at minimum, a geometry column (WKB format is standard) and identifiers (e.g., `building_type`, `building_name`). 
-
-### Step 2: Update Data Paths
-You must update the file paths in two core components:
-
-1.  **Spark Spatial Engine (`spark_processor/spatial_engine.py`)**:
-    Change the `BUILDING_DATA_PATH` variable (around line 30) to point to your new `.parquet` file.
-    ```python
-    BUILDING_DATA_PATH = os.path.join(os.getcwd(), "data", "your_custom_dataset.parquet")
-    ```
-    *Note: Adjust the Spark SQL query on line 99 if your column names differ from `building_type`, `building_name`, and `geometry`.*
-
-2.  **Dashboard Data Loader (`dashboard/backend/data_loader.py`)**:
-    Change the `DATA_PATH` variable (around line 19) to match your new file.
-    ```python
-    DATA_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "data", "your_custom_dataset.parquet")
-    ```
-
-### Step 3: Update Dashboard Styling (Optional)
-If your new dataset uses different values for `building_type`, you may want to update the semantic categorization logic in `dashboard/backend/data_loader.py` `categorize()` function to ensure the PyDeck map colors your assets correctly.
-
----
-
-## Measuring Performance & Latency
-
-End-to-end pipeline latency (the time from an event entering Kafka to being queryable in DuckDB after spatial joining) is heavily optimized. To verify the <30s SLA:
-
-1. Ensure the pipeline is running (`run_all.ps1`).
-2. Run the load generator: `python scripts/populate_for_latency_test.py`
-3. Wait approximately 20-30 seconds.
-4. Measure latency: `python tests/measure_latency.py`
-
-This will print a statistical report and generate a `latency_distribution.png` CDF/Histogram chart.
-
----
-
-## Troubleshooting
-
-### Docker permission error (Linux)
-If you see permission errors talking to Docker:
-- Ensure your user is in the `docker` group:
-  ```bash
-  sudo usermod -aG docker $USER
-  ```
-- Then **log out and log back in** (or reboot).
-
----
-
-### Port 9092 already in use
-If Kafka fails to start because `9092` is busy:
-- Stop the other service using that port, or
-- Edit `infra/docker-compose.yml` to map Kafka to another host port (then update producer/dashboard config).
-
----
-
-### Topic does not exist
-If the producer errors with “unknown topic”:
-- Ensure Kafka is running: `docker compose -f .\infra\docker-compose.yml up -d`
-- Create both topics again (`fire_events` and `at_risk_assets`)
-
----
-
-### Producer runs but dashboard shows nothing
-Common checks:
-- Producer is actually sending to `localhost:9092`
-- Spark processor is running and publishing to `at_risk_assets`
-- Alert sink consumer is running and writing to DuckDB
-- Building dataset exists at `data/california_essential_buildings_indexed.parquet`
-
----
-
-## Author Contributions
+## Team
 
 **Prince Savsaviya:** Implemented the overall system architecture, Kafka producer scripts, and the simulation stress-testing frameworks. Designed the latency measurement pipelines and verified P95 SLAs.
 
@@ -194,3 +66,9 @@ Common checks:
 **Ali Rezayi Nejad:** Engineered the Streamlit dashboard, integrating DuckDB live polling, Folium interactive selectors, and PyDeck visualization. Formulated the H3HexagonLayer aggregation strategy for state-wide rendering.
 
 **Anish Ashok Kale:** Managed spatial data procurement and transformations. Designed the semantic string-categorization logic to avoid runtime POI joins, and constructed the H3 Resolution 7 dataset partitioning pipelines.
+
+The hosted web app was added later by Rahul Challa.
+
+## Data credits
+
+NASA FIRMS, NIFC WFIGS, [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) and the U.S. Census Bureau. Facilities and map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL). Map tiles by [OpenFreeMap](https://openfreemap.org/).

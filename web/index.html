@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Wildfire Twin | Live California fire exposure map</title>
+  <meta name="description" content="Live satellite heat detections across California, joined with wind to show which hospitals, schools and fire stations lie in a fire's path. Simulate your own ignition.">
+  <link rel="canonical" href="https://rahulchalla.com/wild-fire-twin/">
+  <meta name="theme-color" content="#0a0a0d">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rahulchalla.com/wild-fire-twin/">
+  <meta property="og:title" content="Wildfire Twin">
+  <meta property="og:description" content="Live satellite fire detections, wind-driven spread, and the hospitals and schools in the path.">
+  <meta property="og:image" content="https://rahulchalla.com/wild-fire-twin/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+</head>
+<body>
+  <div id="map" role="application" aria-label="Map of California"></div>
+  <header id="bar">
+    <a class="brand" href="./" aria-label="Wildfire Twin home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M17 3c1 6 8 8 8 16a9 9 0 0 1-18 0c0-4 2-6 4-9 0 3 1 4 2 5 3-3 4-7 4-12z" fill="currentColor"/></svg>
+      Wildfire Twin
+    </a>
+    <div class="tabs" role="tablist" aria-label="Mode">
+      <button role="tab" id="tab-live" aria-controls="panel">Live</button>
+      <button role="tab" id="tab-sim" aria-controls="panel">Simulate</button>
+    </div>
+    <span id="fresh" role="status"></span>
+    <button id="about-btn" class="ghost">About</button>
+  </header>
+  <main id="panel" role="tabpanel" tabindex="-1"><p class="note">Loading live data…</p></main>
+  <aside id="legend" aria-label="Legend"></aside>
+  <div id="hint" hidden></div>
+  <dialog id="about" aria-labelledby="about-h">
+    <form method="dialog"><button class="ghost close">Close</button></form>
+    <h2 id="about-h">How it works</h2>
+    <p>Wildfire Twin answers one question: <strong>if this fire keeps moving with the wind, what does it reach, and when?</strong></p>
+    <ol>
+      <li><b>Ingest.</b> A scheduled job pulls the latest VIIRS satellite detections from NASA and current incidents from the interagency fire service.</li>
+      <li><b>Enrich.</b> Nearby detections are grouped into heat sources, each with current wind and humidity.</li>
+      <li><b>Project.</b> Each source grows as a wind-driven ellipse. The head moves at about 10% of wind speed, slowed by humidity.</li>
+      <li><b>Join.</b> A spatial join finds the hospitals, schools and fire stations inside the projection and solves for arrival time.</li>
+    </ol>
+    <p>The simulator runs the same engine in your browser. The original course version streams events through Kafka and Spark with Apache Sedona, and is in the same repository.</p>
+    <h3>What it does not know</h3>
+    <p>Terrain, vegetation, roads, rivers, flying embers and firefighting are not modelled. A satellite heat detection can also be a controlled burn or an industrial site. <strong>This is a demonstration, not a safety tool.</strong> For emergencies, follow <a href="https://www.fire.ca.gov/incidents" target="_blank" rel="noopener">CAL FIRE</a> and local officials.</p>
+    <h3>Sources</h3>
+    <ul id="sources"></ul>
+    <p class="fine">Data: NASA FIRMS, NIFC WFIGS, Open-Meteo (CC BY 4.0), U.S. Census Bureau. Facilities &copy; OpenStreetMap contributors (ODbL). Spread model: Cruz &amp; Alexander (2019), Alexander (1985).</p>
+    <p class="fine">Original project by Prince Savsaviya, Rahul Challa, Anish Kale and Ali Rezayi Nejad at UC Riverside. Web version by <a href="https://rahulchalla.com/">Rahul Challa</a>. <a href="https://github.com/rahul-challa/wild-fire-twin" target="_blank" rel="noopener">Source code</a></p>
+  </dialog>
+  <noscript>Wildfire Twin needs JavaScript to draw the map.</noscript>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

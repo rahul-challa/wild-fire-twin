@@ -20,7 +20,8 @@ import sys
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "scripts"))
 from fetch_weather_data import fetch_live_weather
 
-API_KEY = "f731c98d36b4d091d64e4423d76a036a"
+# Free key: https://firms.modaps.eosdis.nasa.gov/api/map_key/
+API_KEY = os.environ.get("FIRMS_MAP_KEY", "")
 # The string provided by user had a hardcoded date. We use the dynamic generic path for NRT (Near Real Time).
 # Source: VIIRS_NOAA20_NRT
 # Area (California rough BBOX): -124,32,-114,42
@@ -122,6 +123,8 @@ def process_and_publish(producer: KafkaProducer, anomalies: list[dict]):
     print(f"Successfully enriched and published {published_count} new fire events to Kafka.")
 
 def main():
+    if not API_KEY:
+        sys.exit("Set the FIRMS_MAP_KEY environment variable first.")
     print(f"Starting NASA FIRMS Ingestion Service for topic: {TOPIC}")
     producer = get_producer()
     
