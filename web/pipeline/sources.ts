@@ -1,5 +1,9 @@
+import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import type { Detection, Incident, Weather } from "../src/engine/types";
 import type { LonLat } from "../src/engine/geo";
+
+// Node allows 250 ms per address by default, which is too short for distant hosts from CI runners.
+setDefaultAutoSelectFamilyAttemptTimeout(5_000);
 
 async function get(url: string): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
@@ -8,13 +12,17 @@ async function get(url: string): Promise<Response> {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res;
     } catch (e) {
-      if (attempt === 3) throw new Error(`${new URL(url).host}: ${(e as Error).message}`);
+      if (attempt === 3) {
+        const { message, cause } = e as Error & { cause?: { code?: string; message?: string } };
+        throw new Error(`${new URL(url).host}: ${message} ${cause?.code ?? cause?.message ?? ""}`.trim(), { cause });
+      }
       await new Promise((r) => setTimeout(r, attempt * 2000));
     }
   }
 }
 
-const FIRMS = "https://firms.modaps.eosdis.nasa.gov/data/active_fire";
+/** Primary and backup NASA servers with identical files. */
+const FIRMS_HOSTS = ["firms", "firms2"];
 export const SATELLITES = [
   { name: "NOAA-20 VIIRS", path: "noaa-20-viirs-c2/csv/J1_VIIRS_C2" },
   { name: "NOAA-21 VIIRS", path: "noaa-21-viirs-c2/csv/J2_VIIRS_C2" },
@@ -42,8 +50,19 @@ export function parseFirms(csv: string): Detection[] {
 }
 
 /** Public 7-day files: no API key needed. */
-export const fetchFirms = async (path: string) =>
-  parseFirms(await (await get(`${FIRMS}/${path}_USA_contiguous_and_Hawaii_7d.csv`)).text());
+export async function fetchFirms(path: string): Promise<Detection[]> {
+  let last: unknown;
+  for (const host of FIRMS_HOSTS) {
+    try {
+      const url = `https://${host}.modaps.eosdis.nasa.gov/data/active_fire/${path}_USA_contiguous_and_Hawaii_7d.csv`;
+      return parseFirms(await (await get(url)).text());
+    } catch (e) {
+      console.error((e as Error).message);
+      last = e;
+    }
+  }
+  throw last;
+}
 
 export async function fetchIncidents(): Promise<Incident[]> {
   const q = new URLSearchParams({
