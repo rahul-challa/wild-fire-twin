@@ -1,81 +1,59 @@
 # Wildfire-Twin (Real-Time Digital Twin)
 
-A real-time “digital twin” prototype for wildfire monitoring.  
-It simulates high-velocity IoT sensor events (fire/temperature points) and streams them through Kafka, with the goal of detecting fire events in real time and (next phase) performing spatial joins against static infrastructure data (e.g., building footprints) to identify structures at risk.
+**Group Name:** N-Dimensional  
+**Group Number:** 01  
 
-This project is being implemented by Prince Savsaviya, Viswanadh Rahul Challa, Anish A. Kale and Ali Rezayi Nejad at UC Riverside
+**Members:**
+- Prince Savsaviya (ID: 862548420) | psavs001@ucr.edu
+- Viswanadh R. Challa (ID: 862548873) | vchal008@ucr.edu
+- Anish Ashok Kale (ID: 862547289) | akale014@ucr.edu
+- Ali Rezayi Nejad (ID: 862392323) | areza018@ucr.edu
+
+A real-time "digital twin" prototype for wildfire monitoring and predictive risk analysis.
+It ingests simulated or live high-velocity IoT sensor events (fire/temperature/wind points) through Kafka, processes them in real-time using Apache Spark Structured Streaming with Apache Sedona for spatial joins against static infrastructure data (building footprints), and stores alerts in DuckDB. A Streamlit dashboard provides live visualization of at-risk buildings based on dynamic wind-cone projections.
 
 ---
 
-## What’s implemented right now (Phase 0)
+## Current Status (Phases 1-3 Complete)
 
-✅ Dockerized Kafka stack (local dev)  
-✅ Python producer that emits JSON wildfire sensor events to Kafka  
-✅ Dashboard shell (Streamlit) to visualize/inspect the live stream (prototype)
-
-**Next (Phase 1):** Spark Structured Streaming + Apache Sedona spatial join with building footprints.
+**Kafka Data Ingestion**: Robust message brokering via local Docker stack.  
+**Apache Spark & Sedona Spatial Engine**: Real-time evaluation of fire sensor data against a master building dataset. Constructs predictive wind cones using native SQL optimizations.   
+**DuckDB Alert Sink**: High-performance, low-latency persistent storage for active fire threats.  
+**Live Streamlit Dashboard**: PyDeck-accelerated 3D mapping of live alerts, infrastructure distribution, and a "What-If" simulation mode for dropping localized fires.  
+**Latency Optimized**: Sustains < 30s p95 end-to-end latency (tested at 6-18s) using native expressions and optimized micro-batch triggers.
 
 ---
 
 ## Tech Stack
 
 - **Python:** 3.11
-- **Message Broker:** Kafka (Docker)
+- **Message Broker:** Kafka (via Docker Compose)
+- **Stream Processor:** Apache Spark 3.4.1 (PySpark)
+- **Spatial Engine:** Apache Sedona 1.7.0
+- **Storage/Sink:** DuckDB
 - **Dashboard:** Streamlit + PyDeck
-- **(Planned) Stream Processor:** Spark 3.4.1
-- **(Planned) Spatial Engine:** Apache Sedona 1.5.0
-- **(Planned) JVM:** OpenJDK 11 (recommended for Spark 3.4.1 stability)
-
----
-
-## Repo Structure
-
-```
-wild-fire-twin/
-  infra/                 # Docker + scripts to run Kafka locally
-    docker-compose.yml
-    start.sh
-    stop.sh
-    create_topics.sh
-  producer/
-    data_generator.py    # Kafka producer (wildfire sensor simulator)
-  dashboard/
-    backend/
-      app.py             # Streamlit app (logic only; loads frontend styles)
-    frontend/            # Design layer: edit to change look (no backend changes)
-      .streamlit/        #   Theme (config.toml)
-      styles.css         #   Layout, hover, responsive
-    run.ps1, run.sh      #   Run dashboard (use these to start the app)
-  docs/
-    PROJECT_STATE.md     # Project state + schema contract
-  requirements.txt
-  README.md
-```
+- **Java Environment:** OpenJDK 11 (required for Spark)
 
 ---
 
 ## Prerequisites
 
-### Required
-- Docker Desktop (with `docker compose`)
-- Python 3.11+ (tested on Python 3.13 with compatibility patch)
-- Java 11 or Java 17 (`JAVA_HOME` required for Spark/Sedona)
-- A free local port `9092` (Kafka)
-
-### Recommended
-- Local virtual environment in `.venv`
+1.  **Docker & Docker Compose**: Required for running the Kafka broker.
+2.  **Python 3.11+**: Use a local virtual environment in `.venv` (required by `run_all.ps1`).
+3.  **Java 11**: `JAVA_HOME` must be set properly for Spark execution.
+4.  **Hadoop/Winutils (Windows Only)**: Required by Spark on Windows. The pipeline attempts to auto-resolve this if `infra/hadoop` exists, but setting `HADOOP_HOME` manually is safest.
 
 ---
 
-## Quickstart (Windows-first)
+## How to Run from Scratch
 
-### 0) Create a virtual environment and install dependencies
+### 1. Environment Setup (Windows)
 From repo root:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python -m pip install --upgrade pip
 .\.venv\Scripts\python -m pip install -r requirements.txt
-.\.venv\Scripts\python -m pip install h3 matplotlib seaborn
+.\.venv\Scripts\python -m pip install matplotlib seaborn
 ```
 
 Optional environment variables for Spark:
@@ -85,92 +63,90 @@ $env:HADOOP_HOME = "$PWD\infra\hadoop"
 $env:PATH += ";$env:JAVA_HOME\bin;$env:HADOOP_HOME\bin"
 ```
 
-### 1) Start Kafka (Docker)
-From repo root:
+### 2. Start Kafka
+```bash
+# From the project root
+cd infra
+docker-compose up -d
+cd ..
+
+# Create the required Kafka topics (fire_events, at_risk_assets)
+./infra/create_topics.sh
+```
+
+### 3. Launch the Unified Pipeline (Recommended)
+On Windows, you can launch all components simultaneously using the provided PowerShell script:
 ```powershell
-docker compose -f .\infra\docker-compose.yml up -d
+.\run_all.ps1
+```
+This script sequentially starts Kafka, the Alert Sink Consumer, the Spark Spatial Engine, and the Streamlit Dashboard in separate windows.
+
+### Manual Launch (Alternative)
+If you prefer starting services manually, use separate terminal windows (activate `.venv` in each: `.\.venv\Scripts\Activate.ps1`):
+
+**Terminal 1: Alert Sink Consumer**
+```bash
+python alert_sink/consumer.py
 ```
 
-**Health check:** Kafka should be reachable at:
-- `localhost:9092`
+**Terminal 2: Spark Spatial Engine**
+```bash
+python spark_processor/spatial_engine.py
+```
+
+**Terminal 3: Streamlit Dashboard**
+```bash
+streamlit run dashboard/backend/app.py
+```
+
+### 4. Triggering Simulations
+The system requires data to visualize. You can trigger data in two ways:
+1.  **Via Dashboard**: Open the Streamlit dashboard (`localhost:8501`), navigate to the "Simulation" tab, select a target city, click on the map, and set the parameters to trigger a localized fire.
+2.  **Via Full-Scale Script**: For load/latency testing across multiple cities, run:
+    ```bash
+    python scripts/populate_for_latency_test.py
+    ```
 
 ---
 
-### 2) Create the Kafka topic
-```powershell
-docker exec -it kafka bash -lc "kafka-topics --bootstrap-server localhost:9092 --create --if-not-exists --topic fire_events --partitions 3 --replication-factor 1"
-docker exec -it kafka bash -lc "kafka-topics --bootstrap-server localhost:9092 --create --if-not-exists --topic at_risk_assets --partitions 3 --replication-factor 1"
-```
+## How to Use a Different Dataset
 
-Default topic name (Phase 0):
-- `fire_events`
+By default, the project uses a California Essential Buildings dataset located at `data/california_essential_buildings.parquet`. To swap this out for your own spatial dataset:
 
----
+### Step 1: Prepare Your Data
+Your dataset must be saved as a `.parquet` file and contain, at minimum, a geometry column (WKB format is standard) and identifiers (e.g., `building_type`, `building_name`). 
 
-### 3) Run the producer (IoT wildfire event simulator)
-```powershell
-.\.venv\Scripts\python producer\data_generator.py
-```
+### Step 2: Update Data Paths
+You must update the file paths in two core components:
 
-Expected behavior:
-- The producer prints periodic confirmation that messages are being sent
-- Events are published to Kafka topic `fire_events`
+1.  **Spark Spatial Engine (`spark_processor/spatial_engine.py`)**:
+    Change the `BUILDING_DATA_PATH` variable (around line 30) to point to your new `.parquet` file.
+    ```python
+    BUILDING_DATA_PATH = os.path.join(os.getcwd(), "data", "your_custom_dataset.parquet")
+    ```
+    *Note: Adjust the Spark SQL query on line 99 if your column names differ from `building_type`, `building_name`, and `geometry`.*
 
----
+2.  **Dashboard Data Loader (`dashboard/backend/data_loader.py`)**:
+    Change the `DATA_PATH` variable (around line 19) to match your new file.
+    ```python
+    DATA_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "data", "your_custom_dataset.parquet")
+    ```
 
-### 5) Run the dashboard (Streamlit)
-From repo root:
-```powershell
-# Windows
-.\dashboard\run.ps1
-
-# Mac/Linux
-./dashboard/run.sh
-```
-This uses the frontend theme and styles (centered layout, no sidebar, warm dark theme).
-
-**Customizing the dashboard (frontend):** Edit these files to change how the dashboard looks; no backend code changes needed.
-- **dashboard/frontend/styles.css** — Layout, spacing, hover effects, responsive breakpoints. The app injects this when it runs. Refresh the dashboard in your browser to see CSS changes.
-- **dashboard/frontend/.streamlit/config.toml** — Theme (colors, fonts, borders). Restart the app to see config/theme changes.
-
-Expected behavior:
-- Streamlit starts locally
-- UI loads (even if it’s a placeholder in Phase 0)
+### Step 3: Update Dashboard Styling (Optional)
+If your new dataset uses different values for `building_type`, you may want to update the semantic categorization logic in `dashboard/backend/data_loader.py` `categorize()` function to ensure the PyDeck map colors your assets correctly.
 
 ---
 
-## Event Schema (Contract)
+## Measuring Performance & Latency
 
-Each Kafka message is JSON. Minimum required fields:
+End-to-end pipeline latency (the time from an event entering Kafka to being queryable in DuckDB after spatial joining) is heavily optimized. To verify the <30s SLA:
 
-- `event_time` (string timestamp, ISO format recommended)
-- `sensor_id` (string or int)
-- `latitude` (float)
-- `longitude` (float)
-- `temperature` (float)
+1. Ensure the pipeline is running (`run_all.ps1`).
+2. Run the load generator: `python scripts/populate_for_latency_test.py`
+3. Wait approximately 20-30 seconds.
+4. Measure latency: `python tests/measure_latency.py`
 
-Example:
-```json
-{
-  "event_time": "2026-02-09T12:34:56Z",
-  "sensor_id": "sensor_17",
-  "latitude": 33.9806,
-  "longitude": -117.3755,
-  "temperature": 87.4
-}
-```
-
----
-
-## Configuration
-
-These values should be consistent across `producer/` and `dashboard/`:
-
-- Kafka bootstrap server: `localhost:9092`
-- Input Kafka topic: `fire_events`
-- Output Kafka topic: `at_risk_assets`
-
-(If you support env vars, document them here later.)
+This will print a statistical report and generate a `latency_distribution.png` CDF/Histogram chart.
 
 ---
 
@@ -209,23 +185,12 @@ Common checks:
 
 ---
 
-## Roadmap
+## Author Contributions
 
-### Phase 1 — Spatial “Collision”
-- Load static building footprints (GeoJSON/Parquet)
-- Spark Structured Streaming reads Kafka stream
-- Sedona spatial join: `fire_zone intersects building_polygon`
-- Output “at-risk buildings” to a sink (DB/topic/files)
+**Prince Savsaviya:** Implemented the overall system architecture, Kafka producer scripts, and the simulation stress-testing frameworks. Designed the latency measurement pipelines and verified P95 SLAs.
 
-### Phase 2 — Real-Time Dashboard
-- Streamlit reads from the sink
-- PyDeck map: live fire points + glowing at-risk buildings
+**Viswanadh R. Challa:** Developed the core Apache Spark and Sedona streaming job. Re-wrote the complex mathematical polygon UDFs into purely native JVM Spark SQL extensions, driving the primary 10x latency optimization.
 
-### Phase 3 — Predictive Twin (Optional)
-- Add wind vector to project fire spread 10 minutes ahead
-- Show predicted risk zone
+**Ali Rezayi Nejad:** Engineered the Streamlit dashboard, integrating DuckDB live polling, Folium interactive selectors, and PyDeck visualization. Formulated the H3HexagonLayer aggregation strategy for state-wide rendering.
 
----
-
-## How to resume in a new session
-“I’m working on Wildfire-Twin. I have Dockerized Kafka running and a Python producer emitting JSON fire events to topic `fire_events`. Next is Phase 1: Spark 3.4.1 + Sedona spatial join against building footprints, and we’ll choose a sink so Streamlit can visualize at-risk buildings.”
+**Anish Ashok Kale:** Managed spatial data procurement and transformations. Designed the semantic string-categorization logic to avoid runtime POI joins, and constructed the H3 Resolution 7 dataset partitioning pipelines.
