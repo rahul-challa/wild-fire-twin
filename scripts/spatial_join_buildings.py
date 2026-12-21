@@ -23,8 +23,9 @@ def run_spatial_join():
     hadoop_home = os.path.join(project_root, "infra", "hadoop")
     
     # Set HADOOP_HOME and add bin to PATH
-    os.environ["HADOOP_HOME"] = hadoop_home
-    os.environ["PATH"] += os.pathsep + os.path.join(hadoop_home, "bin")
+    if os.path.exists(hadoop_home):
+        os.environ["HADOOP_HOME"] = hadoop_home
+        os.environ["PATH"] += os.pathsep + os.path.join(hadoop_home, "bin")
     
     print(f"[*] HADOOP_HOME set to: {hadoop_home}")
 
@@ -37,6 +38,8 @@ def run_spatial_join():
         .config("spark.serializer", "org.apache.spark.serializer.KryoSerializer") \
         .config("spark.sql.parquet.writeLegacyFormat", "true") \
         .config("spark.hadoop.fs.file.impl", "org.apache.hadoop.fs.RawLocalFileSystem") \
+        .config("spark.hadoop.io.native.lib.available", "false") \
+        .config("spark.hadoop.mapreduce.fileoutputcommitter.algorithm.version", "2") \
         .config("spark.jars.packages", "org.apache.sedona:sedona-spark-shaded-3.4_2.12:1.7.0,org.datasyslab:geotools-wrapper:1.7.0-28.5") \
         .getOrCreate()
         

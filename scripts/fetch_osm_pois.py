@@ -8,7 +8,10 @@ import time
 # S, W, N, E
 CA_BBOX = (32.5, -124.5, 42.1, -114.1)
 
-OVERPASS_URL = "http://overpass-api.de/api/interpreter"
+OVERPASS_URLS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+]
 
 def get_query(bbox):
     s, w, n, e = bbox
@@ -66,7 +69,27 @@ def fetch_pois():
                 while retries > 0 and not success:
                     print(f"  Requesting Overpass (Attempt {4-retries}/3)...", flush=True)
                     try:
-                        response = requests.post(OVERPASS_URL, data={'data': query}, timeout=180)
+                        response = None
+                        for overpass_url in OVERPASS_URLS:
+                            try:
+                                response = requests.post(
+                                    overpass_url,
+                                    data={'data': query},
+                                    timeout=180,
+                                    headers={
+                                        "User-Agent": "wildfire-twin-data-fetcher/1.0",
+                                        "Accept": "application/json",
+                                    },
+                                )
+                                if response.status_code == 200:
+                                    break
+                                print(f"  Endpoint {overpass_url} returned {response.status_code}.", flush=True)
+                            except Exception as endpoint_ex:
+                                print(f"  Endpoint {overpass_url} failed: {endpoint_ex}", flush=True)
+
+                        if response is None:
+                            raise RuntimeError("All Overpass endpoints failed before response.")
+
                         if response.status_code == 200:
                             data = response.json()
                             elements = data.get("elements", [])

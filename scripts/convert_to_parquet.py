@@ -20,8 +20,10 @@ from sedona.spark import SedonaContext
 def main():
     # Environment Setup for Windows (from start_spark.ps1 logic)
     if not os.environ.get("HADOOP_HOME"):
-        os.environ["HADOOP_HOME"] = os.path.abspath(os.path.join(os.getcwd(), "infra", "hadoop"))
-        os.environ["PATH"] = os.path.join(os.environ["HADOOP_HOME"], "bin") + os.pathsep + os.environ["PATH"]
+        hadoop_home = os.path.abspath(os.path.join(os.getcwd(), "infra", "hadoop"))
+        if os.path.exists(hadoop_home):
+            os.environ["HADOOP_HOME"] = hadoop_home
+            os.environ["PATH"] = os.path.join(hadoop_home, "bin") + os.pathsep + os.environ["PATH"]
 
     print("Initializing Sedona Context...")
     config = SedonaContext.builder() \
@@ -32,6 +34,8 @@ def main():
                 "org.datasyslab:geotools-wrapper:1.7.0-28.5") \
         .config("spark.executor.memory", "4g") \
         .config("spark.driver.memory", "4g") \
+        .config("spark.hadoop.io.native.lib.available", "false") \
+        .config("spark.hadoop.mapreduce.fileoutputcommitter.algorithm.version", "2") \
         .getOrCreate()
     
     sedona = SedonaContext.create(config)

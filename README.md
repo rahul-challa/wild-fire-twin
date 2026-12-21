@@ -56,22 +56,39 @@ wild-fire-twin/
 
 ## Prerequisites
 
-### Required (Phase 0)
-- Docker + Docker Compose
-- Python 3.11 (recommended via Conda)
-- A working local port `9092` (Kafka)
+### Required
+- Docker Desktop (with `docker compose`)
+- Python 3.11+ (tested on Python 3.13 with compatibility patch)
+- Java 11 or Java 17 (`JAVA_HOME` required for Spark/Sedona)
+- A free local port `9092` (Kafka)
 
 ### Recommended
-- Conda environment (e.g., `pyrotwin`)
+- Local virtual environment in `.venv`
 
 ---
 
-## Quickstart (Phase 0)
+## Quickstart (Windows-first)
+
+### 0) Create a virtual environment and install dependencies
+From repo root:
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install --upgrade pip
+.\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python -m pip install h3 matplotlib seaborn
+```
+
+Optional environment variables for Spark:
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Java\jdk-17"
+$env:HADOOP_HOME = "$PWD\infra\hadoop"
+$env:PATH += ";$env:JAVA_HOME\bin;$env:HADOOP_HOME\bin"
+```
 
 ### 1) Start Kafka (Docker)
 From repo root:
-```bash
-./infra/start.sh
+```powershell
+docker compose -f .\infra\docker-compose.yml up -d
 ```
 
 **Health check:** Kafka should be reachable at:
@@ -80,8 +97,9 @@ From repo root:
 ---
 
 ### 2) Create the Kafka topic
-```bash
-./infra/create_topics.sh
+```powershell
+docker exec -it kafka bash -lc "kafka-topics --bootstrap-server localhost:9092 --create --if-not-exists --topic fire_events --partitions 3 --replication-factor 1"
+docker exec -it kafka bash -lc "kafka-topics --bootstrap-server localhost:9092 --create --if-not-exists --topic at_risk_assets --partitions 3 --replication-factor 1"
 ```
 
 Default topic name (Phase 0):
@@ -89,23 +107,9 @@ Default topic name (Phase 0):
 
 ---
 
-### 3) Install Python dependencies
-```bash
-pip install -r requirements.txt
-```
-
-(If using conda)
-```bash
-conda create -n pyrotwin python=3.11 -y
-conda activate pyrotwin
-pip install -r requirements.txt
-```
-
----
-
-### 4) Run the producer (IoT wildfire event simulator)
-```bash
-python producer/data_generator.py
+### 3) Run the producer (IoT wildfire event simulator)
+```powershell
+.\.venv\Scripts\python producer\data_generator.py
 ```
 
 Expected behavior:
@@ -116,7 +120,7 @@ Expected behavior:
 
 ### 5) Run the dashboard (Streamlit)
 From repo root:
-```bash
+```powershell
 # Windows
 .\dashboard\run.ps1
 
@@ -163,7 +167,8 @@ Example:
 These values should be consistent across `producer/` and `dashboard/`:
 
 - Kafka bootstrap server: `localhost:9092`
-- Kafka topic: `fire_events`
+- Input Kafka topic: `fire_events`
+- Output Kafka topic: `at_risk_assets`
 
 (If you support env vars, document them here later.)
 
@@ -190,18 +195,17 @@ If Kafka fails to start because `9092` is busy:
 
 ### Topic does not exist
 If the producer errors with “unknown topic”:
-- Ensure Kafka is running: `./infra/start.sh`
-- Create topics again: `./infra/create_topics.sh`
+- Ensure Kafka is running: `docker compose -f .\infra\docker-compose.yml up -d`
+- Create both topics again (`fire_events` and `at_risk_assets`)
 
 ---
 
 ### Producer runs but dashboard shows nothing
-Phase 0 dashboard may be a shell / prototype depending on current implementation.
-
 Common checks:
 - Producer is actually sending to `localhost:9092`
-- Topic name matches (`fire_events`)
-- Dashboard is reading from the same topic / source
+- Spark processor is running and publishing to `at_risk_assets`
+- Alert sink consumer is running and writing to DuckDB
+- Building dataset exists at `data/california_essential_buildings_indexed.parquet`
 
 ---
 
